@@ -1,0 +1,158 @@
+// magik-sdk.ts
+// Ultra-minimal magical JavaScript utility library
+// Version: 2025-edition • MIT License
+
+type Maybe<T> = T | null | undefined;
+type Fn<T = any, R = any> = (...args: T[]) => R;
+
+/**
+ * The core Magik object - your new best friend
+ */
+export const $ = {
+  // ── Core Magic ───────────────────────────────────────────────
+
+  /** Identity function that also logs when in dev */
+  id<T>(x: T, label?: string): T {
+    if (import.meta.env?.DEV && label) {
+      console.log(`✨ ${label} →`, x);
+    }
+    return x;
+  },
+
+  /** Do nothing (but very elegantly) */
+  noop: () => {},
+
+  /** Returns a function that always returns the same value */
+  always: <T>(value: T) => (): T => value,
+
+  // ── Super clean existence checks ─────────────────────────────
+
+  /** Is value really something useful? */
+  exists<T>(value: Maybe<T>): value is NonNullable<T> {
+    return value !== null && value !== undefined;
+  },
+
+  /** Opposite of exists - for readability */
+  missing: <T>(v: Maybe<T>): v is null | undefined => !$.exists(v),
+
+  is: {
+    number: (v: unknown): v is number => typeof v === 'number' && !isNaN(v),
+    string: (v: unknown): v is string => typeof v === 'string',
+    object: (v: unknown): v is object => v !== null && typeof v === 'object',
+    array: Array.isArray,
+    function: (v: unknown): v is Function => typeof v === 'function',
+    promise: (v: unknown): v is Promise<unknown> =>
+      v instanceof Promise || ($.is.object(v) && $.is.function((v as any).then)),
+  },
+
+  // ── Chained magic ✨ ─────────────────────────────────────────
+
+  /** Safe get with default - chainable */
+  get<T, D = undefined>(obj: Maybe<T>, path: string, defaultValue: D = undefined as D): T | D {
+    if ($.missing(obj)) return defaultValue;
+
+    try {
+      return path
+        .split(/[.[\]]+/)
+        .filter(Boolean)
+        .reduce((o: any, k) => (o == null ? o : o[k]), obj) ?? defaultValue;
+    } catch {
+      return defaultValue;
+    }
+  },
+
+  // ── Time & Async sugar ───────────────────────────────────────
+
+  /** Sleep like a civilized person */
+  sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
+
+  /** Wait until condition is true */
+  async until(
+    condition: () => boolean | Promise<boolean>,
+    { timeout = 10000, interval = 100 } = {}
+  ): Promise<void> {
+    const start = Date.now();
+
+    while (Date.now() - start < timeout) {
+      if (await condition()) return;
+      await $.sleep(interval);
+    }
+
+    throw new Error(`Condition not met within ${timeout}ms`);
+  },
+
+  // ── Array/Object superpowers ─────────────────────────────────
+
+  /** Group array items by key */
+  groupBy<T, K extends keyof any>(
+    array: T[],
+    key: K | ((item: T) => K)
+  ): Record<string, T[]> {
+    const getKey = typeof key === 'function' ? key : (item: T) => item[key as keyof T];
+
+    return array.reduce((acc, item) => {
+      const k = String(getKey(item));
+      acc[k] = acc[k] || [];
+      acc[k].push(item);
+      return acc;
+    }, {} as Record<string, T[]>);
+  },
+
+  /** Quick deep clone (JSON based - good enough 90% cases) */
+  clone<T>(value: T): T {
+    return structuredClone ? structuredClone(value) : JSON.parse(JSON.stringify(value));
+  },
+
+  // ── String spells ─────────────────────────────────────────────
+
+  /** Capitalize first letter */
+  capitalize: (str: string) => str.charAt(0).toUpperCase() + str.slice(1),
+
+  /** kebab-case → camelCase */
+  camelCase: (str: string) =>
+    str
+      .replace(/[-_\s]+(.)?/g, (_, c) => (c ? c.toUpperCase() : ''))
+      .replace(/^([A-Z])/, (_, c) => c.toLowerCase()),
+
+  // ── Debug & DX helpers ───────────────────────────────────────
+
+  /** Log with emoji prefix and optional collapse */
+  log(emoji: string, ...args: any[]) {
+    console.log(`${emoji} %c`, 'font-weight:bold', ...args);
+  },
+
+  /** Quick dir with collapsed group */
+  dir(title: string, value: any) {
+    console.groupCollapsed(title);
+    console.dir(value);
+    console.groupEnd();
+  },
+};
+
+// Bonus: global pollution option for true old-school magik feel
+// (use at your own risk / only in personal projects)
+// Object.assign(globalThis, { $ });
+
+export default $;
+
+// ── Usage examples ──────────────────────────────────────────────
+/*
+
+import $ from './magik-sdk'
+
+// Basic
+$.log('🚀', 'Launching in 3...2...1')
+
+// Safe navigation
+const userCity = $.get(user, 'profile.address.city', 'Unknown')
+
+// Wait for element
+await $.until(() => !!document.querySelector('.modal'), { timeout: 15000 })
+
+// Group by
+const ordersByStatus = $.groupBy(orders, 'status')
+
+// Debug
+$.dir('Current user', currentUser)
+
+*/
